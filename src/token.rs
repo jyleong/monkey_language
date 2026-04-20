@@ -11,7 +11,7 @@ pub enum Token {
     // Operators
     Assign,
     Plus,
-    Minus,
+    Dash,
     True,
     False,
     Equal,
@@ -32,7 +32,6 @@ pub enum Token {
     Return,
     Let,
     Bang,
-    Dash,
     ForwardSlash,
     Asterisk,
 
@@ -47,7 +46,6 @@ impl Display for Token {
             Token::Integer(x) => write!(f, "Integer({})", x),
             Token::Assign => write!(f, "Assign"),
             Token::Plus => write!(f, "Plus"),
-            Token::Minus => write!(f, "Minus"),
             Token::Bang => write!(f, "Bang"),
             Token::Dash => write!(f, "Dash"),
             Token::ForwardSlash => write!(f, "ForwardSlash"),

@@ -1,7 +1,10 @@
 mod token;
 mod lexer;
+mod repl;
 
-fn main() {
+fn main() -> std::io::Result<()> {
     println!("This is the Monkey interpreter written in Rust!");
-    println!("This is a work in progress, so stay tuned for updates!");
+    println!("Type Monkey code below.");
+
+    repl::start_repl()
 }
