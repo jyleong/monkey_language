@@ -1,4 +1,6 @@
 mod token;
+mod ast;
+mod parser;
 mod lexer;
 mod repl;
 

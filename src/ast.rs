@@ -76,7 +76,31 @@ pub enum Expression {
 }
 
 impl fmt::Display for Expression {
-    //TODO
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Expression::Ident(id) => write!(f, "{}", id),
+            Expression::Lit(lit) => write!(f, "{}", lit),
+            Expression::Prefix(op, expr) => write!(f, "({}{})", op, expr),
+            Expression::Infix(op, left_expr, right_expr) => write!(f, "({} {} {})", left_expr, op, right_expr),
+            Expression::If(cond, true_block, else_block) => {
+                if let Some(else_block) = else_block {
+                    write!(
+                        f,
+                        "if {} {{ {} }} else {{ {} }}",
+                        cond,
+                        format_statements(true_block),
+                        format_statements(else_block)
+                    )
+                } else {
+                    write!(f, "if {} {{ {} }}", cond, format_statements(true_block))
+                }
+            },
+            Expression::Function(params, _block) => write!(f, "fn({}) {{...}}", params.join(", "),),
+            Expression::FunctionCall(fn_expr, args) => {
+                write!(f, "{}({})", fn_expr, format_expression(args))
+            }
+        }
+    }
 }
 
 fn format_expression(exprs: &[Expression]) -> String {
