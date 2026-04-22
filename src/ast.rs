@@ -66,6 +66,7 @@ impl fmt::Display for Statement {
 
 #[derive(Debug, Clone)]
 pub enum Expression {
+    Todo,
     Ident(String),
     Lit(Literal),
     Prefix(Token, Box<Expression>),
@@ -78,6 +79,7 @@ pub enum Expression {
 impl fmt::Display for Expression {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
+            Expression::Todo => write!(f, "TODO"),
             Expression::Ident(id) => write!(f, "{}", id),
             Expression::Lit(lit) => write!(f, "{}", lit),
             Expression::Prefix(op, expr) => write!(f, "({}{})", op, expr),

@@ -30,9 +30,79 @@ impl Parser {
     }
 
     fn parse_program(&mut self) -> Result<Program, ParserErrors> {
-        Ok(vec![])
+        let mut program = Program::new();
+
+        while !(self.current_token == Token::Eof) {
+            match self.parse_statement() { // impl this
+                Ok(statement) => program.push(statement),
+                Err(err) => self.errors.push(err),
+            }
+            self.next_token();
+        }
+
+        if self.errors.is_empty() {
+            Ok(program)
+        } else {
+            Err(self.errors.clone())
+        }
     }
+
+    fn parse_statement(&mut self) -> Result<Statement, ParserError> {
+        match self.current_token {
+            Token::Let => self.parse_let_statement(),
+            _ => Err(ParserError::new(format!("unexpected token: {:?}", self.current_token))),
+        }
+    }
+
+    fn parse_let_statement(&mut self) -> Result<Statement, ParserError> {
+        let ident = match &self.peek_token {
+            Token::Ident(id) => id.clone(),
+            t => {
+                return Err(self.error_no_identifier(t));
+            }
+        };
+        self.next_token();
+        if !self.expect_peek(&Token::Assign) {
+            return Err(self.error_expected_token(&Token::Assign));
+        }
+        self.next_token();
+
+        let expr = Expression::Todo;
+
+        // now get expression
+        if self.peek_token_is(&Token::Semicolon) {
+            self.next_token();
+        }
+        Ok(Statement::Let(Token::Ident(ident), expr))
+    }
+
+    fn cur_token_is(&self, t: &Token) -> bool {
+        self.current_token == *t
+    }
+
+    fn peek_token_is(&self, t: &Token) -> bool {
+        self.peek_token == *t
+    }
+
+    fn expect_peek(&mut self, t: &Token) -> bool {
+        if self.peek_token_is(t) {
+            self.next_token();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn error_no_identifier(&self, token: &Token) -> ParserError {
+        ParserError::new(format!("expected next token to be IDENT, got {:?} instead", token.clone()))
+    }
+
+    fn error_expected_token(&self, expected: &Token) -> ParserError {
+        ParserError::new(format!("expected next token to be {:?}, got {:?} instead", expected.clone(), self.peek_token.clone()))
+    }
+
 }
+
 
 pub type ParserErrors = Vec<ParserError>;
 
