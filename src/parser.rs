@@ -50,7 +50,9 @@ impl Parser {
     fn parse_statement(&mut self) -> Result<Statement, ParserError> {
         match self.current_token {
             Token::Let => self.parse_let_statement(),
+            Token::Return => self.parse_return_statement(),
             _ => Err(ParserError::new(format!("unexpected token: {:?}", self.current_token))),
+
         }
     }
 
@@ -74,6 +76,18 @@ impl Parser {
             self.next_token();
         }
         Ok(Statement::Let(Token::Ident(ident), expr))
+    }
+
+    fn parse_return_statement(&mut self) -> Result<Statement, ParserError> {
+        self.next_token();
+
+        let expr = Expression::Todo;
+
+        if self.peek_token_is(&Token::Semicolon) {
+            self.next_token();
+        }
+        Ok(Statement::Return(expr))
+
     }
 
     fn cur_token_is(&self, t: &Token) -> bool {
@@ -103,6 +117,13 @@ impl Parser {
 
 }
 
+pub fn parse(input: &str) -> Result<Node, ParserErrors> {
+    let lexer = Lexer::new(input.to_string());
+    let mut parser = Parser::new(lexer);
+    let program = parser.parse_program()?;
+    Ok(Node::Program(program))
+}
+
 
 pub type ParserErrors = Vec<ParserError>;
 
@@ -125,6 +146,16 @@ impl ParserError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // helper to run test with input and expected output
+    fn run_test(test_case: &[(&str, &str)]) {
+        for (input, expected) in test_case {
+            match parse(input) {
+                Ok(node) => assert_eq!(expected, &format!("{}", node)),
+                Err(err) => panic!("parse error: {:#?}", err),
+            }
+        }
+    }
 
     // Helper function to validate a let statement
     fn test_let_statement(stmt: &Statement, expected_name: &str) -> bool {
@@ -161,4 +192,47 @@ let foobar = 838383;
             test_let_statement(stmt, name);
         }
     }
+
+    #[test]
+    fn test_return_statements() {
+        let input = r#"
+        return 5;
+return 10;
+return 993322;
+"#;
+        let lexer = Lexer::new(input.to_string());
+        let mut parser = Parser::new(lexer);
+        let program = parser.parse_program().expect("parse_program failed");
+        
+        assert_eq!(program.len(), 3, "program.statements does not contain 3 statements. got={}", program.len());
+        
+        for stmt in program.iter() {
+            match stmt {
+                Statement::Return(_) => (),
+                _ => panic!("statement is not return: {:?}", stmt),
+            }
+        }
+    }
+
+    // #[test]
+    // fn test_let_statement() {
+    //     let test_case = [
+    //         ("let x = 5;", "let x = 5;"),
+    //         ("let y = true;", "let y = true;"),
+    //         ("let foobar = 124214;", "let foobar = 124214;"),
+    //     ];
+
+    //     run_test(&test_case);
+    // }
+
+    // #[test]
+    // fn test_return_statement() {
+    //     let test_case = [
+    //         ("return 5;", "return 5;"),
+    //         ("return true;", "return true;"),
+    //         ("return foobar;", "return foobar;"),
+    //     ];
+
+    //     run_test(&test_case);
+    // }
 }
