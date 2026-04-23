@@ -78,6 +78,19 @@ impl Parser {
         }
     }
 
+    fn parse_block_statement(&mut self) -> Result<BlockStatement, ParserError> {
+        self.next_token();
+        let mut block_stmt = Vec::new();
+        while !(self.current_token == Token::RBrace) && !(self.current_token == Token::Eof) {
+            match self.parse_statement() {
+                Ok(stmt) => block_stmt.push(stmt),
+                Err(err) => self.errors.push(err),
+            }
+            self.next_token();
+        }
+        Ok(block_stmt)
+    }
+
     fn parse_let_statement(&mut self) -> Result<Statement, ParserError> {
         let ident = match &self.peek_token {
             Token::Ident(id) => id.clone(),
@@ -131,7 +144,8 @@ impl Parser {
                 self.expect_peek(&Token::RParen)?;
                 Ok(expr)
             },
-            // handle the rest
+            Token::If => self.parse_if_expression(),
+            // handle function call later
             _ => {
                 return Err(self.error_prefix_parse_fn_not_found(&self.current_token));
             }
@@ -147,6 +161,25 @@ impl Parser {
             }
         }
         Ok(left_expr?)
+    }
+
+    fn parse_if_expression(&mut self) -> Result<Expression, ParserError> {
+        self.expect_peek(&Token::LParen)?;
+        self.next_token();
+        let condition = self.parse_expression(Precedence::Lowest)?;
+        self.expect_peek(&Token::RParen)?;
+        self.expect_peek(&Token::LBrace)?;
+        let true_block = self.parse_block_statement()?;
+
+        let false_block = if self.peek_token_is(&Token::Else) {
+            self.next_token();
+            self.expect_peek(&Token::LBrace)?;
+            Some(self.parse_block_statement()?)
+        } else {
+            None
+        };
+
+        Ok(Expression::If(Box::new(condition), true_block, false_block))
     }
 
 
@@ -275,6 +308,20 @@ mod tests {
 
         run_test(&test_case);
     }
+
+    #[test]
+    fn test_integer_literal_expression() {
+        let test_case = [("5;", "5")];
+
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_boolean_literal_expression() {
+        let test_case = [("true;", "true"), ("false;", "false")];
+        run_test(&test_case);
+    }
+
     #[test]
     fn test_prefix_expression() {
         let test_case = [
@@ -307,4 +354,48 @@ mod tests {
 
         run_test(&test_case);
     }
+    #[test]
+    fn test_operator_precedence() {
+        let test_case = [
+            ("-a * b", "((-a) * b)"),
+            ("!-a", "(!(-a))"),
+            ("a + b + c", "((a + b) + c)"),
+            ("a + b - c", "((a + b) - c)"),
+            ("a * b * c", "((a * b) * c)"),
+            ("a * b / c", "((a * b) / c)"),
+            ("a + b / c", "(a + (b / c))"),
+            ("a + b * c + d / e - f", "(((a + (b * c)) + (d / e)) - f)"),
+            ("3 + 4; -5 * 5", "(3 + 4)((-5) * 5)"),
+            ("5 > 4 == 3 < 4", "((5 > 4) == (3 < 4))"),
+            ("5 < 4 != 3 > 4", "((5 < 4) != (3 > 4))"),
+            (
+                "3 + 4 * 5 == 3 * 1 + 4 * 5",
+                "((3 + (4 * 5)) == ((3 * 1) + (4 * 5)))",
+            ),
+            ("true", "true"),
+            ("false", "false"),
+            ("3 > 5 == false", "((3 > 5) == false)"),
+            ("3 < 5 == true", "((3 < 5) == true)"),
+            ("1 + (2 + 3) + 4", "((1 + (2 + 3)) + 4)"),
+            ("(5 + 5) * 2", "((5 + 5) * 2)"),
+            ("2 / (5 + 5)", "(2 / (5 + 5))"),
+            ("(5 + 5) * 2 * (5 + 5)", "(((5 + 5) * 2) * (5 + 5))"),
+            ("-(5 + 5)", "(-(5 + 5))"),
+            ("!(true == true)", "(!(true == true))"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_if_expression() {
+        let test_case = [("if (x < y) { x }", "if (x < y) { x }")];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_if_else_expression() {
+        let test_case = [("if (x < y) { x } else { y }", "if (x < y) { x } else { y }")];
+        run_test(&test_case);
+    }
+
 }
