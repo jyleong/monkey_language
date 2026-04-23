@@ -3,6 +3,28 @@ use crate::lexer::Lexer;
 use crate::ast::*;
 use std::fmt;
 
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub enum Precedence {
+    Lowest,
+    Equals,      // ==
+    LessGreater, // > or <
+    Sum,         // +
+    Product,     // *
+    Prefix,      // -X or !X
+    Call,        // myFunction(X)
+}
+
+pub fn token_to_precedence(token: &Token) -> Precedence {
+    match token {
+        Token::Asterisk | Token::ForwardSlash => Precedence::Product,
+        Token::Plus | Token::Dash => Precedence::Sum,
+        Token::Equal | Token::NotEqual => Precedence::Equals,
+        Token::LessThan | Token::GreaterThan => Precedence::LessGreater,
+        Token::LParen => Precedence::Call,
+        _ => Precedence::Lowest,
+    }
+}
+
 pub struct Parser {
     lexer: Lexer,
     current_token: Token,
@@ -51,7 +73,7 @@ impl Parser {
         match self.current_token {
             Token::Let => self.parse_let_statement(),
             Token::Return => self.parse_return_statement(),
-            _ => Err(ParserError::new(format!("unexpected token: {:?}", self.current_token))),
+            _ => self.parse_expression_statement(),
 
         }
     }
@@ -64,12 +86,10 @@ impl Parser {
             }
         };
         self.next_token();
-        if !self.expect_peek(&Token::Assign) {
-            return Err(self.error_expected_token(&Token::Assign));
-        }
+        self.expect_peek(&Token::Assign)?;
         self.next_token();
 
-        let expr = Expression::Todo;
+        let expr = self.parse_expression(Precedence::Lowest)?;
 
         // now get expression
         if self.peek_token_is(&Token::Semicolon) {
@@ -81,14 +101,76 @@ impl Parser {
     fn parse_return_statement(&mut self) -> Result<Statement, ParserError> {
         self.next_token();
 
-        let expr = Expression::Todo;
+        let expr = self.parse_expression(Precedence::Lowest)?;
 
         if self.peek_token_is(&Token::Semicolon) {
             self.next_token();
         }
         Ok(Statement::Return(expr))
-
     }
+
+    fn parse_expression_statement(&mut self) -> Result<Statement, ParserError> {
+        let expr = self.parse_expression(Precedence::Lowest)?;
+
+        if self.peek_token_is(&Token::Semicolon) {
+            self.next_token();
+        }
+        Ok(Statement::Expr(expr))
+    }
+
+    fn parse_expression(&mut self, precedence: Precedence) -> Result<Expression, ParserError> {
+        let mut left_expr = match &self.current_token {
+            Token::Ident(id) => Ok(Expression::Ident(id.clone())),
+            Token::Integer(i) => Ok(Expression::Lit(Literal::Integer(*i))),
+            Token::True => Ok(Expression::Lit(Literal::Boolean(true))),
+            Token::False => Ok(Expression::Lit(Literal::Boolean(false))),
+            Token::Bang | Token::Dash => self.parse_prefix_expression(),
+            Token::LParen => {
+                self.next_token();
+                let expr = self.parse_expression(Precedence::Lowest)?;
+                self.expect_peek(&Token::RParen)?;
+                Ok(expr)
+            },
+            // handle the rest
+            _ => {
+                return Err(self.error_prefix_parse_fn_not_found(&self.current_token));
+            }
+        };
+
+        while !self.peek_token_is(&Token::Semicolon) && precedence < self.next_token_precedence() {
+            match self.peek_token {
+                Token::Plus | Token::Dash | Token::Asterisk | Token::ForwardSlash | Token::Equal | Token::NotEqual | Token::LessThan | Token::GreaterThan => {
+                    self.next_token();
+                    left_expr = self.parse_infix_expression(left_expr?);
+                }
+                _ => return Ok(left_expr?),
+            }
+        }
+        Ok(left_expr?)
+    }
+
+
+    fn parse_prefix_expression(&mut self) -> Result<Expression, ParserError> {
+        let operator = self.current_token.clone();
+        self.next_token();
+        let right = self.parse_expression(Precedence::Prefix)?;
+        Ok(Expression::Prefix(operator, Box::new(right)))
+    }
+
+    fn parse_infix_expression(&mut self, left_expression: Expression) -> Result<Expression, ParserError> {
+        let infix = self.current_token.clone();
+        let precedence = token_to_precedence(&infix);
+        self.next_token();
+
+        let right_expression = self.parse_expression(precedence)?;
+
+        Ok(Expression::Infix(
+            infix,
+            Box::new(left_expression),
+            Box::new(right_expression),
+        ))
+    }
+
 
     fn cur_token_is(&self, t: &Token) -> bool {
         self.current_token == *t
@@ -98,12 +180,16 @@ impl Parser {
         self.peek_token == *t
     }
 
-    fn expect_peek(&mut self, t: &Token) -> bool {
+    fn next_token_precedence(&self) -> Precedence {
+        token_to_precedence(&self.peek_token)
+    }
+
+    fn expect_peek(&mut self, t: &Token) -> Result<(), ParserError> {
         if self.peek_token_is(t) {
             self.next_token();
-            true
+            Ok(())
         } else {
-            false
+            Err(self.error_expected_token(&self.peek_token.clone()))
         }
     }
 
@@ -113,6 +199,10 @@ impl Parser {
 
     fn error_expected_token(&self, expected: &Token) -> ParserError {
         ParserError::new(format!("expected next token to be {:?}, got {:?} instead", expected.clone(), self.peek_token.clone()))
+    }
+
+    fn error_prefix_parse_fn_not_found(&self, token: &Token) -> ParserError {
+        ParserError::new(format!("no prefix parse function for {:?} found", token.clone()))
     }
 
 }
@@ -157,82 +247,64 @@ mod tests {
         }
     }
 
-    // Helper function to validate a let statement
-    fn test_let_statement(stmt: &Statement, expected_name: &str) -> bool {
-        match stmt {
-            Statement::Let(Token::Ident(name), _) => {
-                assert_eq!(name, expected_name, "identifier mismatch");
-            }
-            Statement::Let(tok, _) => {
-                panic!("let name token is not an identifier: {:?}", tok);
-            }
-            _ => {
-                panic!("statement is not let: {:?}", stmt);
-            }
-        }
-        true
+
+    #[test]
+    fn test_let_statement() {
+        let test_case = [
+            ("let x = 5;", "let x = 5;"),
+            ("let y = true;", "let y = true;"),
+            ("let foobar = 124214;", "let foobar = 124214;"),
+        ];
+
+        run_test(&test_case);
     }
 
     #[test]
-    fn test_let_statements() {
-        let input = r#"
-let x = 5;
-let y = 10;
-let foobar = 838383;
-"#;
-        
-        let lexer = Lexer::new(input.to_string());
-        let mut parser = Parser::new(lexer);
-        let program = parser.parse_program().expect("parse_program failed");
-        
-        assert_eq!(program.len(), 3, "program.statements does not contain 3 statements. got={}", program.len());
-        
-        let expected = ["x", "y", "foobar"];
-        for (stmt, name) in program.iter().zip(expected.iter()) {
-            test_let_statement(stmt, name);
-        }
+    fn test_return_statement() {
+        let test_case = [
+            ("return 5;", "return 5;"),
+            ("return true;", "return true;"),
+            ("return foobar;", "return foobar;"),
+        ];
+
+        run_test(&test_case);
+    }
+    #[test]
+    fn test_identifier_expression() {
+        let test_case = [("foobar;", "foobar")];
+
+        run_test(&test_case);
+    }
+    #[test]
+    fn test_prefix_expression() {
+        let test_case = [
+            ("!5;", "(!5)"),
+            ("-15", "(-15)"),
+            ("!foobar;", "(!foobar)"),
+            ("-foobar;", "(-foobar)"),
+            ("!true;", "(!true)"),
+            ("!false;", "(!false)"),
+        ];
+
+        run_test(&test_case);
     }
 
     #[test]
-    fn test_return_statements() {
-        let input = r#"
-        return 5;
-return 10;
-return 993322;
-"#;
-        let lexer = Lexer::new(input.to_string());
-        let mut parser = Parser::new(lexer);
-        let program = parser.parse_program().expect("parse_program failed");
-        
-        assert_eq!(program.len(), 3, "program.statements does not contain 3 statements. got={}", program.len());
-        
-        for stmt in program.iter() {
-            match stmt {
-                Statement::Return(_) => (),
-                _ => panic!("statement is not return: {:?}", stmt),
-            }
-        }
+    fn test_parse_infix_expression() {
+        let test_case = [
+            ("5 + 5;", "(5 + 5)"),
+            ("5 - 5;", "(5 - 5)"),
+            ("5 * 5;", "(5 * 5)"),
+            ("5 / 5;", "(5 / 5)"),
+            ("5 > 5;", "(5 > 5)"),
+            ("5 < 5;", "(5 < 5)"),
+            ("5 == 5;", "(5 == 5)"),
+            ("5 != 5;", "(5 != 5)"),
+            ("true == true", "(true == true)"),
+            ("true != false", "(true != false)"),
+            ("false == false", "(false == false)"),
+        ];
+
+        run_test(&test_case);
     }
-
-    // #[test]
-    // fn test_let_statement() {
-    //     let test_case = [
-    //         ("let x = 5;", "let x = 5;"),
-    //         ("let y = true;", "let y = true;"),
-    //         ("let foobar = 124214;", "let foobar = 124214;"),
-    //     ];
-
-    //     run_test(&test_case);
-    // }
-
-    // #[test]
-    // fn test_return_statement() {
-    //     let test_case = [
-    //         ("return 5;", "return 5;"),
-    //         ("return true;", "return true;"),
-    //         ("return foobar;", "return foobar;"),
-    //     ];
-
-    //     run_test(&test_case);
-    // }
 }
