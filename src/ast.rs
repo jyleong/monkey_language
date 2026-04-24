@@ -97,7 +97,7 @@ impl fmt::Display for Expression {
                     write!(f, "if {} {{ {} }}", cond, format_statements(true_block))
                 }
             },
-            Expression::Function(params, _block) => write!(f, "fn({}) {{...}}", params.join(", "),),
+            Expression::Function(params, block) => write!(f, "fn({}) {{...}}", params.join(", "),),
             Expression::FunctionCall(fn_expr, args) => {
                 write!(f, "{}({})", fn_expr, format_expression(args))
             }

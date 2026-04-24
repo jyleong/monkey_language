@@ -51,7 +51,7 @@ impl Parser {
 
     }
 
-    fn parse_program(&mut self) -> Result<Program, ParserErrors> {
+    pub fn parse_program(&mut self) -> Result<Program, ParserErrors> {
         let mut program = Program::new();
 
         while !(self.current_token == Token::Eof) {
@@ -145,7 +145,7 @@ impl Parser {
                 Ok(expr)
             },
             Token::If => self.parse_if_expression(),
-            // handle function call later
+            Token::Function => self.parse_fn_expression(),
             _ => {
                 return Err(self.error_prefix_parse_fn_not_found(&self.current_token));
             }
@@ -156,6 +156,10 @@ impl Parser {
                 Token::Plus | Token::Dash | Token::Asterisk | Token::ForwardSlash | Token::Equal | Token::NotEqual | Token::LessThan | Token::GreaterThan => {
                     self.next_token();
                     left_expr = self.parse_infix_expression(left_expr?);
+                }
+                Token::LParen => {
+                    self.next_token();
+                    left_expr = self.parse_fn_call_expression(left_expr?);
                 }
                 _ => return Ok(left_expr?),
             }
@@ -180,6 +184,63 @@ impl Parser {
         };
 
         Ok(Expression::If(Box::new(condition), true_block, false_block))
+    }
+
+    fn parse_fn_expression(&mut self) -> Result<Expression, ParserError> {
+        self.expect_peek(&Token::LParen)?;
+        let params = self.parse_fn_parameters()?;
+        self.expect_peek(&Token::LBrace)?;
+
+        let body = self.parse_block_statement()?;
+
+        Ok(Expression::Function(params, body))
+    }
+
+    fn parse_fn_parameters(&mut self) -> Result<Vec<String>, ParserError> {
+        let mut identifiers = Vec::new();
+        if self.peek_token_is(&Token::RParen) {
+            self.next_token();
+            return Ok(identifiers);
+        }
+
+        self.next_token();
+        match &self.current_token {
+            Token::Ident(id) => identifiers.push(id.clone()),
+            t => return Err(self.error_no_identifier(t)),
+        }
+        while self.peek_token_is(&Token::Comma) {
+            self.next_token();
+            self.next_token();
+            match &self.current_token {
+                Token::Ident(id) => identifiers.push(id.clone()),
+                t => return Err(self.error_no_identifier(t)),
+            }
+        }
+        self.expect_peek(&Token::RParen)?;
+        Ok(identifiers)
+    }
+
+    fn parse_fn_call_expression(&mut self, expr: Expression) -> Result<Expression, ParserError> {
+        let args = self.parse_call_arguments()?;
+        Ok(Expression::FunctionCall(Box::new(expr), args))
+    }
+
+    fn parse_call_arguments(&mut self) -> Result<Vec<Expression>, ParserError> {
+        let mut args = Vec::new();
+        if self.peek_token_is(&Token::RParen) {
+            self.next_token();
+            return Ok(args);
+        }
+
+        self.next_token();
+        args.push(self.parse_expression(Precedence::Lowest)?);
+        while self.peek_token_is(&Token::Comma) {
+            self.next_token();
+            self.next_token();
+            args.push(self.parse_expression(Precedence::Lowest)?);
+        }
+        self.expect_peek(&Token::RParen)?;
+        Ok(args)
     }
 
 
@@ -395,6 +456,22 @@ mod tests {
     #[test]
     fn test_if_else_expression() {
         let test_case = [("if (x < y) { x } else { y }", "if (x < y) { x } else { y }")];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_function_expression() {
+        let test_case = [
+            ("fn() {};", "fn() {...}"),
+            ("fn(x) {};", "fn(x) {...}"),
+            ("fn(x, y, z) {};", "fn(x, y, z) {...}"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_fn_call_expression() {
+        let test_case = [("add(1, 2 * 3, 4 + 5);", "add(1, (2 * 3), (4 + 5))")];
         run_test(&test_case);
     }
 
