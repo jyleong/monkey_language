@@ -1,0 +1,337 @@
+use std::fmt;
+
+use crate::ast::*;
+use crate::object::*;
+use crate::token::*;
+use std::rc::Rc;
+
+/**
+ * 
+ * func Eval(node ast.Node) object.Object {
+switch node := node.(type) {
+112// Statements
+case *ast.Program:
+return evalStatements(node.Statements)
+case *ast.ExpressionStatement:
+return Eval(node.Expression)
+// Expressions
+case *ast.IntegerLiteral:
+return &object.Integer{Value: node.Value}
+}
+return nil
+}
+func evalStatements(stmts []ast.Statement) object.Object {
+var result object.Object
+for _, statement := range stmts {
+result = Eval(statement)
+}
+return result
+}
+ */
+
+// define eval error
+#[derivce(Debug, Clone)]
+pub struct EvalError(String);
+
+impl EvalError {
+    pub fn new(message: String) -> Self {
+        EvalError(message)
+    }
+}
+
+impl fmt::Display for EvalError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "EvalError: {}", self.0)
+    }
+}
+
+fn is_truthy(obj: &Object) -> bool {
+    match *obj {
+        Object::Null => false,
+        Object::Boolean(false) => false,
+        _ => true,
+    }
+}
+
+pub fn eval(node: Node, db: &DB) -> Result<Object, EvalError>{
+    match node {
+        Node::Program(prog) => eval_program(&prog, db),
+        Node::Stmt(stmt) => eval_statement(&stmt, db),
+        Node::Expr(expr) => eval_expression(&expr, db),
+    }
+}
+
+
+pub fn eval_program(prog: &[Statement], db: &DB) -> Result<Object, EvalError> {
+    let mut result = Object::Null;
+    for stmt in prog {
+        result = eval_statement(stmt)?;
+    }
+    Ok(result)
+}
+
+pub fn eval_statement(stmt: &Statement, db: &DB) -> Result<Object, EvalError> {
+    match stmt {
+
+    }
+}
+
+/**
+ * func evalStatements(stmts []ast.Statement) object.Object {
+var result object.Object
+for _, statement := range stmts {
+result = Eval(statement)
+}
+return result
+}
+ * 
+ */
+
+pub fn eval_expression(expr: &Expression, db: &DB) -> Result<Object, EvalError> {
+    // TODO
+}
+
+fn eval_prefix_expression(op: &Token, expr: &Object) -> Result<Object, EvalError> {
+    match op {
+        Token::Bang => eval_bang_operator(expr),
+        Token::Dash => eval_minus_prefix_operator(expr),
+        _ => Err(EvalError::new(format!(
+            "unknown operator: {}{}",
+            op, expr
+        ))),
+    }
+}
+
+fn unwrap_return_value(obj: Rc<Object>) -> Result<Object, EvalError> {
+    if let Object::ReturnValue(val) = &*obj {
+        Ok((**val).clone())
+    } else {
+        Ok((*obj).clone())
+    }
+}
+
+fn eval_bang_operator(expr: &Object) -> Result<Object, EvalError> {
+    match *expr {
+        Object::Boolean(b) => Ok(Object::Boolean(!b)),
+        Object::Null => Ok(Object::Boolean(true)),
+        _ => Ok(Object::Boolean(false)),
+    }
+}
+
+fn eval_minus_prefix_operator(expr: &Object) -> Result<Object, EvalError> {
+    match *expr {
+        Object::Integer(b) => Ok(Object::Integer(-b)),
+        _ => Err(EvalError::new(format!(
+            "unknown operator: -{}",
+            expr
+        ))),
+    }
+}
+
+
+// eval the tokens and  identifiers
+
+fn eval_literal(lit: &Literal) -> Result<Object, EvalError> {
+    match lit {
+        Literal::Integer(value) => Ok(Object::Integer(*value)),
+        Literal::Boolean(value) => Ok(Object::Boolean(*value)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::*;
+
+    fn run_test(test_case: &[(&str, &str)]) {
+
+        for (input, expected) in test_case {
+            match parse(input) {
+                Ok(node) => match eval(node) {
+                    Ok(eval_result) => assert_eq!(expected, &format!("{}", eval_result)),
+                    Err(err) => assert_eq!(expected, &format!("{}", err)),
+                },
+                Err(e) => panic!("Parsing Error: {:#?}", e),
+            }
+        }
+    }
+
+    #[test]
+    fn test_integer_expressions() {
+        let test_case = [
+            ("5", "5"),
+            ("10", "10"),
+            ("-5", "-5"),
+            ("-10", "-10"),
+            ("5 + 5 + 5 + 5 - 10", "10"),
+            ("2 * 2 * 2 * 2 * 2", "32"),
+            ("-50 + 100 + -50", "0"),
+            ("5 * 2 + 10", "20"),
+            ("5 + 2 * 10", "25"),
+            ("20 + 2 * -10", "0"),
+            ("50 / 2 * 2 + 10", "60"),
+            ("2 * (5 + 10)", "30"),
+            ("3 * 3 * 3 + 10", "37"),
+            ("3 * (3 * 3) + 10", "37"),
+            ("(5 + 10 * 2 + 15 / 3) * 2 + -10", "50"),
+        ];
+
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_boolean_expressions() {
+        let test_case = [
+            ("true", "true"),
+            ("false", "false"),
+            ("1 < 2", "true"),
+            ("1 > 2", "false"),
+            ("1 < 1", "false"),
+            ("1 > 1", "false"),
+            ("1 == 1", "true"),
+            ("1 != 1", "false"),
+            ("1 == 2", "false"),
+            ("1 != 2", "true"),
+            ("true == true", "true"),
+            ("false == false", "true"),
+            ("true == false", "false"),
+            ("true != false", "true"),
+            ("false != true", "true"),
+            ("(1 < 2) == true", "true"),
+            ("(1 < 2) == false", "false"),
+            ("(1 > 2) == true", "false"),
+            ("(1 > 2) == false", "true"),
+        ];
+
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_bang_operator() {
+        let test_case = [
+            ("!true", "false"),
+            ("!false", "true"),
+            ("!5", "false"),
+            ("!!true", "true"),
+            ("!!false", "false"),
+            ("!!5", "true"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_if_else_expressions() {
+        let test_case = [
+            ("if (true) { 10 }", "10"),
+            ("if (false) { 10 }", "null"),
+            ("if (1) { 10 }", "10"),
+            ("if (1 < 2) { 10 }", "10"),
+            ("if (1 > 2) { 10 }", "null"),
+            ("if (1 > 2) { 10 } else { 20 }", "20"),
+            ("if (1 < 2) { 10 } else { 20 }", "10"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_return_statements() {
+        let test_case = [
+            ("return 10;", "10"),
+            ("return 10; 9;", "10"),
+            ("return 2 * 5; 9;", "10"),
+            ("9; return 2 * 5; 9;", "10"),
+            (
+                "if (10 > 1) { \
+                 if (10 > 1) { \
+                 return 10; \
+                 } \
+                 return 1; \
+                 }",
+                "10",
+            ),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_error_handling() {
+        let test_case = [
+            ("5 + true;", "type mismatch: 5 + true"),
+            ("5 + true; 5;", "type mismatch: 5 + true"),
+            ("-true", "unknown operator: -true"),
+            ("true + false;", "unknown operator: true + false"),
+            (
+                "true + false + true + false;",
+                "unknown operator: true + false",
+            ),
+            ("5; true + false; 5", "unknown operator: true + false"),
+            (
+                "if (10 > 1) { true + false; )",
+                "unknown operator: true + false",
+            ),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_let_statements() {
+        let test_case = [
+            ("let a = 5; a;", "5"),
+            ("let a = 5 * 5; a;", "25"),
+            ("let a = 5; let b = a; b;", "5"),
+            ("let a = 5; let b = a; let c = a + b + 5; c;", "15"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_function_object() {
+        let test_case = [("fn(x) { x + 2; };", "fn(x) {...}")];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_function_application() {
+        let test_case = [
+            ("let identity = fn(x) { x; }; identity(5);", "5"),
+            ("let identity = fn(x) { return x; }; identity(5);", "5"),
+            ("let double = fn(x) { x * 2; }; double(5);", "10"),
+            ("let add = fn(x, y) { x + y; }; add(5, 5);", "10"),
+            (
+                "let add = fn(x, y) { x + y; }; add(5 + 5, add(5, 5));",
+                "20",
+            ),
+            ("fn(x) { x; }(5)", "5"),
+        ];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_enclosing_environment() {
+        let test_case = [(
+            "let first = 10; \
+             let second = 10; \
+             let third = 10; \
+             let ourFunction = fn(first) { \
+             let second = 20; \
+             first + second + third; \
+             }; \
+             ourFunction(20) + first + second;",
+            "70",
+        )];
+        run_test(&test_case);
+    }
+
+    #[test]
+    fn test_closure() {
+        let test_case = [(
+            "let newAdder = fn(x) { \
+             fn(y) { x + y }; \
+             }; \
+             let addTwo = newAdder(2); \
+             addTwo(2);",
+            "4",
+        )];
+        run_test(&test_case);
+    }
+}
