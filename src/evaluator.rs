@@ -91,6 +91,42 @@ pub fn eval_expression(expr: &Expression, db: &DB) -> Result<Object, EvalError> 
     // TODO
 }
 
+fn eval_integer_infix_expression(op: &Token, left_val: i32, right_val: i32) -> Result<Object, EvalError> {
+    let result = match op {
+        Token::Plus => Object::Integer(left_val + right_val),
+        Token::Dash => Object::Integer(left_val - right_val),
+        Token::Asterisk => Object::Integer(left_val * right_val),
+        Token::ForwardSlash => Object::Integer(left_val / right_val),
+        Token::LessThan => Object::Boolean(left_val < right_val),
+        Token::GreaterThan => Object::Boolean(left_val > right_val),
+        Token::Equal => Object::Boolean(left_val == right_val),
+        Token::NotEqual => Object::Boolean(left_val != right_val),
+        op => {
+            return Err(EvalError::new(format!(
+                "unknown operator: {} {} {}",
+                left_val, op, right_val
+            )))
+        }
+    };
+
+    Ok(result)
+}
+
+fn eval_boolean_infix_expression(op: &Token, left_val: bool, right_val: bool) -> Result<Object, EvalError> {
+    let result = match op {
+        Token::Equal => Object::Boolean(left_val == right_val),
+        Token::NotEqual => Object::Boolean(left_val != right_val),
+        op => {
+            return Err(EvalError::new(format!(
+                "unknown operator: {} {} {}",
+                left_val, op, right_val
+            )))
+        }
+    };
+
+    Ok(result)
+}
+
 fn eval_prefix_expression(op: &Token, expr: &Object) -> Result<Object, EvalError> {
     match op {
         Token::Bang => eval_bang_operator(expr),

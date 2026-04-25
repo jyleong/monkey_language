@@ -2,6 +2,8 @@ use std::io::{self, Write};
 use crate::parser::*;
 use crate::lexer::Lexer;
 use crate::token::Token;
+use crate::data_store::*;
+use std::rc::Rc;
 
 const MONKEY_FACE: &str = r#"            __,__
    .--.  .-"     "-.  .--.
@@ -20,6 +22,8 @@ const MONKEY_FACE: &str = r#"            __,__
 pub fn start_repl() -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
+
+    let db: Datastore = Rc::new(Default::default());
 
     loop {
         write!(stdout, ">> ")?;
