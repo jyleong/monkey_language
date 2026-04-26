@@ -1,4 +1,5 @@
 use crate::ast::*;
+use crate::data_store::*;
 use std::fmt;
 use std::rc::Rc;
 
@@ -8,7 +9,7 @@ pub enum Object {
     Boolean(bool),
     Null,
     ReturnValue(Rc<Object>),
-    Function(Vec<String>, BlockStatement)
+    Function(Vec<String>, BlockStatement, DB),
 }
 
 impl fmt::Display for Object {
@@ -18,7 +19,7 @@ impl fmt::Display for Object {
             Object::Boolean(value) => write!(f, "{}", value),
             Object::Null => write!(f, "null"),
             Object::ReturnValue(value) => write!(f, "return {}", value),
-            Object::Function(params, _body) => {
+            Object::Function(params, _body, _db) => {
                 let params_str = params.join(", ");
                 write!(f, "fn({}) {{}}", params_str)
             }

@@ -3,34 +3,12 @@ use std::fmt;
 use crate::ast::*;
 use crate::object::*;
 use crate::token::*;
+use crate::data_store::*;
 use std::rc::Rc;
 
-/**
- * 
- * func Eval(node ast.Node) object.Object {
-switch node := node.(type) {
-112// Statements
-case *ast.Program:
-return evalStatements(node.Statements)
-case *ast.ExpressionStatement:
-return Eval(node.Expression)
-// Expressions
-case *ast.IntegerLiteral:
-return &object.Integer{Value: node.Value}
-}
-return nil
-}
-func evalStatements(stmts []ast.Statement) object.Object {
-var result object.Object
-for _, statement := range stmts {
-result = Eval(statement)
-}
-return result
-}
- */
 
 // define eval error
-#[derivce(Debug, Clone)]
+#[derive(Debug, Clone)]
 pub struct EvalError(String);
 
 impl EvalError {
@@ -65,30 +43,103 @@ pub fn eval(node: Node, db: &DB) -> Result<Object, EvalError>{
 pub fn eval_program(prog: &[Statement], db: &DB) -> Result<Object, EvalError> {
     let mut result = Object::Null;
     for stmt in prog {
-        result = eval_statement(stmt)?;
+        result = eval_statement(stmt, &Rc::clone(db))?;
+
+        match result {
+            Object::ReturnValue(_) => return Ok(result),
+            _ => (),
+        }
     }
+    Ok(result)
+}
+
+fn eval_block_statement(stmts: &[Statement], db: &DB) -> Result<Object, EvalError> {
+    let mut result = Object::Null;
+
+    for stmt in stmts {
+        let val = eval_statement(stmt, &Rc::clone(db))?;
+
+        match val {
+            Object::ReturnValue(_) => return Ok(val),
+            _ => result = val,
+        }
+    }
+
     Ok(result)
 }
 
 pub fn eval_statement(stmt: &Statement, db: &DB) -> Result<Object, EvalError> {
     match stmt {
+        Statement::Let(ident, expr) => {
+            let val = eval_expression(expr, &Rc::clone(db))?;
+            let obj = Rc::new(val.clone());
+            db.borrow_mut().set(ident.to_string(), obj);
+            Ok(val)
+        }
+        Statement::Expr(expr) => eval_expression(expr, &Rc::clone(db)),
+        Statement::Return(expr) => {
+            let val = eval_expression(expr, &Rc::clone(db))?;
+            Ok(Object::ReturnValue(val.into()))
+        }
 
     }
 }
 
-/**
- * func evalStatements(stmts []ast.Statement) object.Object {
-var result object.Object
-for _, statement := range stmts {
-result = Eval(statement)
-}
-return result
-}
- * 
- */
+fn eval_expression(expr: &Expression, db: &DB) -> Result<Object, EvalError> {
+    match expr {
+        Expression::Ident(id) => eval_identifier(&id, db),
+        Expression::Lit(lit) => eval_literal(lit),
+        Expression::Prefix(op, expr) => {
+            let right = eval_expression(expr, db)?;
+            eval_prefix_expression(op, &right)
+        },
+        Expression::Infix(op, left, right) => {
+            let left = eval_expression(left, db)?;
+            let right = eval_expression(right, db)?;
+            eval_infix_expression(op, &left, &right)
+        },
+        Expression::If(condition, consequence, alternative) => {
+            let condition = eval_expression(condition, db)?;
 
-pub fn eval_expression(expr: &Expression, db: &DB) -> Result<Object, EvalError> {
-    // TODO
+            if is_truthy(&condition) {
+                eval_block_statement(consequence, db)
+            } else {
+                match alternative {
+                    Some(alt) => eval_block_statement(alt, db),
+                    None => Ok(Object::Null),
+                }
+            }
+        },
+        Expression::Function(params, body) => Ok(Object::Function(
+            params.clone(),
+            body.clone(),
+            Rc::clone(db),
+        )),
+        Expression::FunctionCall(func, args) => {
+            let func = eval_expression(func, &Rc::clone(db))?;
+            let args: Result<Vec<Object>, EvalError> = args.iter().map(|arg| eval_expression(arg, db)).collect();
+            apply_function(&func, &args?)
+        }
+        _ => Err(EvalError::new(format!(
+            "unknown expression: {}",
+            expr
+        ))),
+    }
+}
+
+fn eval_infix_expression(op: &Token, left: &Object, right: &Object) -> Result<Object, EvalError> {
+    match (&*left, &*right) {
+        (Object::Integer(left_val), Object::Integer(right_val)) => {
+            eval_integer_infix_expression(op, *left_val, *right_val)
+        }
+        (Object::Boolean(left_val), Object::Boolean(right_val)) => {
+            eval_boolean_infix_expression(op, *left_val, *right_val)
+        }
+        _ => Err(EvalError::new(format!(
+            "type mismatch: {} {} {}",
+            left, op, right
+        ))),
+    }
 }
 
 fn eval_integer_infix_expression(op: &Token, left_val: i32, right_val: i32) -> Result<Object, EvalError> {
@@ -165,7 +216,15 @@ fn eval_minus_prefix_operator(expr: &Object) -> Result<Object, EvalError> {
 }
 
 
-// eval the tokens and  identifiers
+fn eval_identifier(ident: &str, db: &DB) -> Result<Object, EvalError> {
+    match db.borrow().get(ident) {
+        Some(val) => Ok((*val).clone()),
+        None => Err(EvalError::new(format!(
+            "identifier not found: {}",
+            ident
+        ))),
+    }
+}
 
 fn eval_literal(lit: &Literal) -> Result<Object, EvalError> {
     match lit {
@@ -177,13 +236,14 @@ fn eval_literal(lit: &Literal) -> Result<Object, EvalError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::*;
+    use crate::{data_store::DB, parser::*};
 
     fn run_test(test_case: &[(&str, &str)]) {
+        let db: DB;
 
         for (input, expected) in test_case {
             match parse(input) {
-                Ok(node) => match eval(node) {
+                Ok(node) => match eval(node, Rc::clone(&db)) {
                     Ok(eval_result) => assert_eq!(expected, &format!("{}", eval_result)),
                     Err(err) => assert_eq!(expected, &format!("{}", err)),
                 },

@@ -1,9 +1,10 @@
 use std::io::{self, Write};
 use crate::parser::*;
-use crate::lexer::Lexer;
-use crate::token::Token;
+
 use crate::data_store::*;
+use crate::evaluator::*;
 use std::rc::Rc;
+use std::cell::RefCell;
 
 const MONKEY_FACE: &str = r#"            __,__
    .--.  .-"     "-.  .--.
@@ -23,7 +24,7 @@ pub fn start_repl() -> io::Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
-    let db: Datastore = Rc::new(Default::default());
+    let db = Rc::new(RefCell::new(Datastore::default()));
 
     loop {
         write!(stdout, ">> ")?;
@@ -36,19 +37,19 @@ pub fn start_repl() -> io::Result<()> {
             break;
         }
 
-        let mut lexer = Lexer::new(input);
-        let mut parser = Parser::new(lexer);
-
-        let program = parser.parse_program();
-        match program {
-            Ok(prog) => println!("{:#?}", prog),
+        match parse(&input) {
+            Ok(node) => match eval(node, &Rc::clone(&db)) {
+                Ok(result) => println!("{}", result),
+                Err(e) => eprintln!("Evaluation error: {}", e),
+            },
             Err(errors) => {
-                    eprintln!("{}", MONKEY_FACE);
-                    for e in errors {
-                        eprintln!("{}", e);
-                    }
+                eprintln!("{}", MONKEY_FACE);
+                for e in errors {
+                    eprintln!("{}", e);
                 }
+            }
         }
+
     }
     Ok(())
 }

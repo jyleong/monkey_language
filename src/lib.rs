@@ -5,3 +5,4 @@ mod repl;
 mod parser;
 mod object;
 mod data_store;
+mod evaluator;
