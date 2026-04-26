@@ -4,6 +4,7 @@ use crate::ast::*;
 use crate::object::*;
 use crate::token::*;
 use crate::data_store::*;
+use std::cell::RefCell;
 use std::rc::Rc;
 
 
@@ -189,6 +190,30 @@ fn eval_prefix_expression(op: &Token, expr: &Object) -> Result<Object, EvalError
     }
 }
 
+fn apply_function(function: &Object, args: &[Object]) -> Result<Object, EvalError> {
+    match function {
+        Object::Function(params, body, db) => {
+            let mut db = Datastore::new(db);
+
+            if params.len() != args.len() {
+                return Err(EvalError::new(format!(
+                    "invalid number of arguments: exected={}, got={}",
+                    params.len(),
+                    args.len()
+                )));
+            }
+
+            params.iter().enumerate().for_each(|(i, param)| {
+                db.set(param.clone(), Rc::new(args[i].clone()));
+            });
+
+            let evaluated = eval_block_statement(&body, &Rc::new(RefCell::new(db)))?;
+            unwrap_return_value(Rc::new(evaluated))
+        }
+        f => Err(EvalError::new(format!("not a function: {}", f))),
+    }
+}
+
 fn unwrap_return_value(obj: Rc<Object>) -> Result<Object, EvalError> {
     if let Object::ReturnValue(val) = &*obj {
         Ok((**val).clone())
@@ -239,11 +264,11 @@ mod tests {
     use crate::{data_store::DB, parser::*};
 
     fn run_test(test_case: &[(&str, &str)]) {
-        let db: DB;
+        let db: DB = Rc::new(RefCell::new(Datastore::default()));
 
         for (input, expected) in test_case {
             match parse(input) {
-                Ok(node) => match eval(node, Rc::clone(&db)) {
+                Ok(node) => match eval(node, &Rc::clone(&db)) {
                     Ok(eval_result) => assert_eq!(expected, &format!("{}", eval_result)),
                     Err(err) => assert_eq!(expected, &format!("{}", err)),
                 },

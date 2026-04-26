@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 use crate::parser::*;
 
-use crate::data_store::*;
-use crate::evaluator::*;
+use crate::data_store::Datastore;
+use crate::evaluator::{eval};
 use std::rc::Rc;
 use std::cell::RefCell;
 
