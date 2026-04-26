@@ -20,7 +20,7 @@ impl EvalError {
 
 impl fmt::Display for EvalError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "EvalError: {}", self.0)
+        write!(f, "{}", self.0)
     }
 }
 
@@ -44,11 +44,11 @@ pub fn eval(node: Node, db: &DB) -> Result<Object, EvalError>{
 pub fn eval_program(prog: &[Statement], db: &DB) -> Result<Object, EvalError> {
     let mut result = Object::Null;
     for stmt in prog {
-        result = eval_statement(stmt, &Rc::clone(db))?;
+        let value = eval_statement(stmt, &Rc::clone(db))?;
 
-        match result {
-            Object::ReturnValue(_) => return Ok(result),
-            _ => (),
+        match value {
+            Object::ReturnValue(_) => return Ok(value.clone()),
+            _ => result = value,
         }
     }
     Ok(result)
@@ -387,7 +387,7 @@ mod tests {
             ),
             ("5; true + false; 5", "unknown operator: true + false"),
             (
-                "if (10 > 1) { true + false; )",
+                "if (10 > 1) { true + false; }",
                 "unknown operator: true + false",
             ),
         ];

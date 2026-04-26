@@ -21,7 +21,7 @@ impl fmt::Display for Object {
             Object::ReturnValue(value) => write!(f, "return {}", value),
             Object::Function(params, _body, _db) => {
                 let params_str = params.join(", ");
-                write!(f, "fn({}) {{}}", params_str)
+                write!(f, "fn({}) {{...}}", params_str)
             }
         }
     }

@@ -1,8 +1,4 @@
-mod token;
-mod ast;
-mod parser;
-mod lexer;
-mod repl;
+use monkey_language::repl;
 
 fn main() -> std::io::Result<()> {
     println!("This is the Monkey interpreter written in Rust!");
